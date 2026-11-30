@@ -20,7 +20,7 @@ Postgres is our source of truth for everything, including the order of the queue
 
 Redis carries the things that don't need to be stored permanently:
 
-- **Live updates.** When someone adds a song, votes, or the host skips, the server publishes an event to a `room:{id}` channel. Every API server subscribed to that channel pushes it to the phones connected to it over WebSockets. This is what lets us run more than one API server behind a load balancer.
+- **Live updates.** When someone adds a song, votes, the host skips, or the host ends the party, the server publishes an event to a `room:{id}` channel. Every API server subscribed to that channel pushes it to the phones connected to it over WebSockets. This is what lets us run more than one API server behind a load balancer.
 - **Search cache.** iTunes search results are cached for an hour, so a room full of guests searching doesn't hit iTunes' rate limit.
 
 Rooms expire 12 hours after they're created.
@@ -69,6 +69,18 @@ Host-only endpoints need `Authorization: Bearer <token>` with the token from sig
 
 Voting is a `PUT` on purpose. Sending the same vote twice doesn't count twice, and sending `0` takes your vote back.
 
+### Live updates
+
+Connect a WebSocket to `/api/v1/rooms/{id}/stream` (no login needed). The server sends small JSON messages that say something changed, and the app re-fetches whatever it needs:
+
+```
+{"type": "queue_updated"}   a song was added, removed, or voted on   → re-fetch the queue
+{"type": "now_playing"}     the host skipped to the next song         → re-fetch now-playing and the queue
+{"type": "room_closed"}     the host ended the party                  → show "party ended"
+```
+
+If the room doesn't exist, the connection is closed with code `4404`; if it's closed or expired, `4410`. If live updates stop working on the server (Redis went down), it closes with `1011`, and the app should reconnect.
+
 ## Data Model
 
 Six tables: `hosts`, `rooms`, `guests`, `tracks`, `queue_items`, and `votes`.
@@ -92,7 +104,8 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The API is on http://localhost:8000 (docs at `/docs`) and the frontend is on http://localhost:5173. Right now the auth, rooms, and playback endpoints work; the rest are stubs that return `501`.
+The API is on http://localhost:8000 (docs at `/docs`) and the frontend is on http://localhost:5173.
+Currently, the auth, rooms, and playback endpoints and live updates work; the rest are stubs that return `501`.
 
 ## Additional Features TBA:
 

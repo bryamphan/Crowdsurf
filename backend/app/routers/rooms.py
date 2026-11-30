@@ -1,13 +1,16 @@
 """Room endpoints: create, look up, update, and close a party room."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.redis import get_redis
 from app.core.security import ensure_room_open, get_current_host, get_owned_room
 from app.models import Host, Room
 from app.schemas.rooms import RoomCreate, RoomOut, RoomUpdate
 from app.services import rooms as room_service
+from app.services.pubsub import publish
 from app.services.rooms import HostHasOpenRoomError, JoinCodeUnavailableError
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -64,7 +67,13 @@ async def update_room(
 
 @router.delete("/{room_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def close_room(
-    room: Room = Depends(get_owned_room), session: AsyncSession = Depends(get_session)
+    room: Room = Depends(get_owned_room),
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
 ):
-    """Close a room. Host only. Closing an already-closed room is fine (still 204)."""
+    """Close a room. Host only. Closing an already-closed room is fine (still 204).
+
+    Tells every connected phone the party is over.
+    """
     await room_service.close_room(session, room)
+    await publish(redis, room.id, "room_closed")
