@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -86,3 +86,19 @@ async def close_room(session: AsyncSession, room: Room) -> Room:
         await session.commit()
         await session.refresh(room)
     return room
+
+
+async def get_room_by_code(session: AsyncSession, code: str) -> Room | None:
+    """The room with this join code, open or not. Codes are stored uppercase."""
+    return await session.scalar(select(Room).where(Room.join_code == code.upper()))
+
+
+async def get_current_room(session: AsyncSession, host: Host) -> Room | None:
+    """The host's open room, if they have one (so they can get back to it)."""
+    return await session.scalar(
+        select(Room).where(
+            Room.host_id == host.id,
+            Room.closed_at.is_(None),
+            Room.expires_at > datetime.now(UTC),
+        )
+    )

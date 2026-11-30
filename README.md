@@ -35,7 +35,8 @@ Auth (hosts)
 
 Rooms
   POST    /rooms                            create a room (host)
-  GET     /rooms/{code}                     look up a room by join code
+  GET     /rooms/current                    the logged-in host's open room (host)
+  GET     /rooms/{code}                     look up a room by join code (anyone)
   PATCH   /rooms/{id}                       change settings (lock, mode)
   DELETE  /rooms/{id}                       close the room
 
@@ -86,7 +87,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The API is on http://localhost:8000 (docs at `/docs`) and the frontend is on http://localhost:5173. Right now the auth and playback endpoints work; the rest are stubs that return `501`.
+The API is on http://localhost:8000 (docs at `/docs`) and the frontend is on http://localhost:5173. Right now the auth, rooms, and playback endpoints work; the rest are stubs that return `501`.
 
 ## Team
 

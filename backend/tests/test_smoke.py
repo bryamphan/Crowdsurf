@@ -20,6 +20,7 @@ async def test_api_contract_is_registered(client):
         "/api/v1/auth/login": {"post"},
         "/api/v1/auth/me": {"get"},
         "/api/v1/rooms": {"post"},
+        "/api/v1/rooms/current": {"get"},
         "/api/v1/rooms/{code}": {"get"},
         "/api/v1/rooms/{room_id}": {"patch", "delete"},
         "/api/v1/rooms/{code}/join": {"post"},
