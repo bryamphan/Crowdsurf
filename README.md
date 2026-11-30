@@ -4,7 +4,7 @@ A party playlist API where your guests vote on what plays next.
 
 Every house party has the same problem: one person has the aux and everyone else is stuck with their music. With Crowdsurf, the host opens a room and puts a QR code up on the TV. Guests scan it, pick a nickname, and add songs from their phones. Anyone can upvote or downvote what's in the queue, and the order updates live on every screen. The host's laptop just plays whatever is on top.
 
-## Stack
+## Tech Stack
 
 - Backend: FastAPI (Python)
 - Database: PostgreSQL
@@ -16,16 +16,18 @@ Every house party has the same problem: one person has the aux and everyone else
 
 ## Design
 
-Postgres is our source of truth. Redis will handle the stuff that changes constantly:
+Postgres is our source of truth for everything, including the order of the queue. A song's score is the sum of its votes, calculated by the database whenever the queue is read, so it can never drift out of sync. At party scale (dozens of guests, about a hundred songs) that sort is effectively instant.
 
-- Each room's queue is a Redis sorted set (`room:{id}:queue`). A vote is a `ZINCRBY` and reading the queue is a single `ZREVRANGE`, so we aren't sorting in SQL on every request. If Redis gets wiped, we can rebuild it from Postgres.
-- Vote and queue events are published to a `room:{id}` channel. That lets us run more than one API server behind a load balancer, with each one pushing updates to whichever WebSocket clients it's holding.
+Redis carries the things that don't need to be stored permanently:
 
-We'll also rate-limit votes per guest, cache search results so we stay under iTunes' rate limits, and expire rooms after 12 hours.
+- **Live updates.** When someone adds a song, votes, or the host skips, the server publishes an event to a `room:{id}` channel. Every API server subscribed to that channel pushes it to the phones connected to it over WebSockets. This is what lets us run more than one API server behind a load balancer.
+- **Search cache.** iTunes search results are cached for an hour, so a room full of guests searching doesn't hit iTunes' rate limit.
+
+Rooms expire 12 hours after they're created.
 
 ## API
 
-Planned endpoints, all under `/api/v1`. Once the server is running, FastAPI serves interactive docs at `/docs`.
+Endpoints are all under `/api/v1`. Once the server is running, FastAPI serves interactive docs at `/docs`.
 
 ```
 Auth (hosts)
@@ -37,8 +39,8 @@ Rooms
   POST    /rooms                            create a room (host)
   GET     /rooms/current                    the logged-in host's open room (host)
   GET     /rooms/{code}                     look up a room by join code (anyone)
-  PATCH   /rooms/{id}                       change settings (lock, mode)
-  DELETE  /rooms/{id}                       close the room
+  PATCH   /rooms/{id}                       change settings (lock, mode) (host)
+  DELETE  /rooms/{id}                       close the room (host)
 
 Guests
   POST    /rooms/{code}/join                join and get a guest token
@@ -67,20 +69,23 @@ Host-only endpoints need `Authorization: Bearer <token>` with the token from sig
 
 Voting is a `PUT` on purpose. Sending the same vote twice doesn't count twice, and sending `0` takes your vote back.
 
-## Data model
+## Data Model
 
 Six tables: `hosts`, `rooms`, `guests`, `tracks`, `queue_items`, and `votes`.
 
 - `votes` has a composite primary key on `(guest_id, queue_item_id)`, which is what enforces one vote per guest per song.
 - `rooms.join_code` is unique, since that's what's in the QR code.
-- Guest tokens are stored hashed, same as host passwords.
+- Join codes are 6 characters, letters and digits, leaving out look-alikes like `0`/`O` and `1`/`I`/`L`.
+- A host can have only one open room at a time, enforced by a partial unique index on `rooms(host_id)` where `closed_at` is null. Creating a second one returns `409`.
+- Guest tokens are stored hashed using SHA-256.
+- Host passwords are stored hashed using bcrypt.
 - A queue item moves through `queued` → `playing` → `played`, or gets marked `removed`.
 - Closing a room sets `rooms.closed_at` instead of deleting the row, so its guests, queue, and history are kept.
 - Nicknames are unique per room: two guests in the same room can't share one, but different rooms can.
 
-## Running it
+## Running Crowdsurf
 
-You need Docker.
+You'll need Docker, here are the steps to run it:
 
 ```bash
 cp .env.example .env
@@ -88,6 +93,17 @@ docker compose up --build
 ```
 
 The API is on http://localhost:8000 (docs at `/docs`) and the frontend is on http://localhost:5173. Right now the auth, rooms, and playback endpoints work; the rest are stubs that return `501`.
+
+## Additional Features TBA:
+
+Planned once the working prototype is done (after our deadline):
+
+- Per-guest vote rate limiting (Redis counters)
+- Rooms that close after a period of inactivity instead of a fixed 12 hours
+- A two-server demo: a vote on one API server reaching a phone connected to the other
+- More room modes besides voting
+- Full-length playback through Apple MusicKit
+- Security hardening, such as refusing to start with the default `JWT_SECRET`
 
 ## Team
 
