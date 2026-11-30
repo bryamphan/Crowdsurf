@@ -5,8 +5,22 @@ events, so the frontend renders a song the same way everywhere.
 """
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class TrackIn(BaseModel):
+    external_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=255)
+    artist: str = Field(min_length=1, max_length=255)
+    album_art_url: str | None = Field(default=None, max_length=500)
+    preview_url: str | None = Field(default=None, max_length=500)
+    duration_ms: int | None = Field(default=None, ge=0)
+
+
+class VoteIn(BaseModel):
+    value: Literal[1, -1, 0]  # 0 clears your vote
 
 
 class TrackOut(BaseModel):

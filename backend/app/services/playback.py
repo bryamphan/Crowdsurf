@@ -17,6 +17,10 @@ from app.models import QueueItem, Room
 WITH_DETAILS = (selectinload(QueueItem.track), selectinload(QueueItem.added_by))
 
 
+# Highest score first; ties go to whichever song was added first.
+UP_NEXT_ORDER = (QueueItem.score.desc(), QueueItem.added_at, QueueItem.id)
+
+
 async def get_now_playing(session: AsyncSession, room_id: int) -> QueueItem | None:
     return await session.scalar(
         select(QueueItem)
@@ -57,7 +61,7 @@ async def advance(session: AsyncSession, room: Room) -> QueueItem | None:
     upcoming = await session.scalar(
         select(QueueItem)
         .where(QueueItem.room_id == room.id, QueueItem.status == "queued")
-        .order_by(QueueItem.score.desc(), QueueItem.added_at, QueueItem.id)
+        .order_by(*UP_NEXT_ORDER)
         .limit(1)
     )
     if upcoming is not None:
