@@ -89,11 +89,18 @@ async def test_next_rejects_guests(client, make_room, make_guest, auth_headers):
     assert resp.status_code == 401
 
 
-async def test_next_on_closed_room_is_409(client, make_host, make_room, auth_headers):
+async def test_next_on_closed_room_is_410(client, make_host, make_room, auth_headers):
     host = await make_host()
     room = await make_room(host=host, closed_at=datetime.now(UTC))
     resp = await client.post(url(room, "next"), headers=auth_headers(host))
-    assert resp.status_code == 409
+    assert resp.status_code == 410
+
+
+async def test_next_on_expired_room_is_410(client, make_host, make_room, auth_headers):
+    host = await make_host()
+    room = await make_room(host=host, expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    resp = await client.post(url(room, "next"), headers=auth_headers(host))
+    assert resp.status_code == 410
 
 
 async def test_next_on_unknown_room_is_404(client, make_host, auth_headers):

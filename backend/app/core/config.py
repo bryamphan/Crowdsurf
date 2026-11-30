@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     host_token_ttl_hours: int = 24
 
     room_ttl_hours: int = 12
-    vote_rate_limit: int = 10
+    vote_rate_limit: int = 10  # not used yet: rate limiting is planned after the prototype
     search_cache_ttl: int = 3600
 
     cors_origins: str = "http://localhost:5173"

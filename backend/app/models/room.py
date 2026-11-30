@@ -7,7 +7,7 @@ from app.models.base import Base
 
 
 class Room(Base):
-    # maps to the "rooms table", created by alembic migration
+    # maps to the "rooms" table, created by alembic migration
     __tablename__ = "rooms"
 
     __table_args__ = (

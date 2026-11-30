@@ -1,13 +1,13 @@
 """Playback endpoints and the live WebSocket stream."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
+from fastapi import APIRouter, Depends, Query, WebSocket
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
-from app.core.security import get_owned_room, get_room
+from app.core.security import ensure_room_open, get_owned_room, get_room
 from app.models import Room
 from app.schemas.queue import QueueItemOut
-from app.services.playback import RoomClosedError, advance, get_history, get_now_playing
+from app.services.playback import advance, get_history, get_now_playing
 
 router = APIRouter(prefix="/rooms/{room_id}", tags=["playback"])
 
@@ -18,12 +18,11 @@ async def next_track(
 ):
     """Finish the current song and start the highest-ranked one. Host only.
 
-    Returns the song that's now playing, or null if the queue is empty.
+    Returns the song that's now playing, or null if the queue is empty. 410 if the room
+    is closed or expired.
     """
-    try:
-        return await advance(session, room)
-    except RoomClosedError:
-        raise HTTPException(status.HTTP_409_CONFLICT, "This room is closed") from None
+    ensure_room_open(room)
+    return await advance(session, room)
 
 
 @router.get("/now-playing", response_model=QueueItemOut | None)

@@ -170,5 +170,7 @@ def ensure_room_open(room: Room) -> Room:
 
 async def get_open_room(room: Room = Depends(get_room)) -> Room:
     """The room in the URL, if it's still open. 404 if it doesn't exist, 410 if it's
-    closed or expired. Use for join, add song, vote, and next."""
+    closed or expired. Use for endpoints that take {room_id} and need an open room,
+    like adding a song or voting. (Join uses a join code instead, and next also needs
+    the host to own the room, so those call ensure_room_open directly.)"""
     return ensure_room_open(room)

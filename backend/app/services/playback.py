@@ -17,10 +17,6 @@ from app.models import QueueItem, Room
 WITH_DETAILS = (selectinload(QueueItem.track), selectinload(QueueItem.added_by))
 
 
-class RoomClosedError(Exception):
-    pass
-
-
 async def get_now_playing(session: AsyncSession, room_id: int) -> QueueItem | None:
     return await session.scalar(
         select(QueueItem)
@@ -44,11 +40,9 @@ async def get_history(session: AsyncSession, room_id: int, limit: int) -> list[Q
 async def advance(session: AsyncSession, room: Room) -> QueueItem | None:
     """Finish the current song and start the highest-ranked queued one.
 
-    Returns the song that's now playing, or None if the queue was empty.
+    Returns the song that's now playing, or None if the queue was empty. The caller checks
+    that the room is still open (see ensure_room_open in core/security.py).
     """
-    if room.closed_at is not None:
-        raise RoomClosedError
-
     # Lock this room's row until we commit. If the host double-clicks "next", the second
     # request waits here instead of both requests picking the same song.
     await session.execute(select(Room.id).where(Room.id == room.id).with_for_update())
@@ -60,7 +54,6 @@ async def advance(session: AsyncSession, room: Room) -> QueueItem | None:
         current.status = "played"
 
     # Highest score first; ties go to whichever song was added first.
-    # TODO: read the ranking from Redis once services/ranking.py exists.
     upcoming = await session.scalar(
         select(QueueItem)
         .where(QueueItem.room_id == room.id, QueueItem.status == "queued")
