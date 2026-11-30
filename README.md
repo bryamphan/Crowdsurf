@@ -105,7 +105,7 @@ docker compose up --build
 ```
 
 The API is on http://localhost:8000 (docs at `/docs`) and the frontend is on http://localhost:5173.
-Currently, the auth, rooms, and playback endpoints and live updates work; the rest are stubs that return `501`.
+Currently, the auth, rooms, guests, search, and playback endpoints and live updates work; the rest are stubs that return `501`.
 
 ## Additional Features TBA:
 
