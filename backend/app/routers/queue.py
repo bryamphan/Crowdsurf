@@ -12,14 +12,19 @@ from app.schemas.queue import QueueItemOut, TrackIn, VoteIn
 from app.services import queue as queue_service
 from app.services.itunes import ITunesUnavailableError
 from app.services.pubsub import publish
+from app.services.queue import NotAllowedError, SongConflictError, SongNotFoundError
+from app.services.rooms import RoomGoneError, RoomNotFoundError
 
 router = APIRouter(prefix="/rooms/{room_id}/queue", tags=["queue"])
 
 
 @router.get("", response_model=list[QueueItemOut])
 async def get_queue(room_id: int, session: AsyncSession = Depends(get_session)):
-    """Ranked queue, highest score first."""
-    return await queue_service.get_queue(session, room_id)
+    """Ranked queue, highest score first. 404 if the room doesn't exist."""
+    try:
+        return await queue_service.get_queue(session, room_id)
+    except RoomNotFoundError as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from None
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=QueueItemOut)
@@ -37,6 +42,14 @@ async def add_to_queue(
     """
     try:
         item = await queue_service.add_song(session, room_id, guest, song)
+    except (RoomNotFoundError, SongNotFoundError) as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from None
+    except RoomGoneError as e:
+        raise HTTPException(status.HTTP_410_GONE, str(e)) from None
+    except NotAllowedError as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from None
+    except SongConflictError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from None
     except ITunesUnavailableError:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "Song lookup is unavailable, please try again"
@@ -54,7 +67,16 @@ async def remove_from_queue(
     redis: Redis = Depends(get_redis),
 ):
     """Remove a song from the queue: the room's host, or the guest who added it."""
-    await queue_service.remove_song(session, room_id, item_id, caller)
+    try:
+        await queue_service.remove_song(session, room_id, item_id, caller)
+    except (RoomNotFoundError, SongNotFoundError) as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from None
+    except RoomGoneError as e:
+        raise HTTPException(status.HTTP_410_GONE, str(e)) from None
+    except NotAllowedError as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from None
+    except SongConflictError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from None
     await publish(redis, room_id, "queue_updated")
 
 
@@ -68,6 +90,15 @@ async def vote(
     redis: Redis = Depends(get_redis),
 ):
     """Cast or change a vote: 1, -1, or 0 to clear. Idempotent."""
-    item = await queue_service.vote(session, room_id, item_id, guest, body.value)
+    try:
+        item = await queue_service.vote(session, room_id, item_id, guest, body.value)
+    except (RoomNotFoundError, SongNotFoundError) as e:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from None
+    except RoomGoneError as e:
+        raise HTTPException(status.HTTP_410_GONE, str(e)) from None
+    except NotAllowedError as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from None
+    except SongConflictError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from None
     await publish(redis, room_id, "queue_updated")
     return item

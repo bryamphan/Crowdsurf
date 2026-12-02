@@ -4,17 +4,27 @@ import asyncio
 import logging
 from contextlib import aclosing, suppress
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.redis import get_redis
-from app.core.security import ensure_room_open, get_owned_room, get_room
+from app.core.security import get_owned_room, get_room
 from app.models import Room
 from app.schemas.queue import QueueItemOut
+from app.services import rooms as room_service
 from app.services.playback import advance, get_history, get_now_playing
 from app.services.pubsub import publish, subscribe
+from app.services.rooms import RoomGoneError, RoomNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +48,10 @@ async def next_track(
     Returns the song that's now playing, or null if the queue is empty. 410 if the room
     is closed or expired.
     """
-    ensure_room_open(room)
-    now_playing = await advance(session, room)
+    try:
+        now_playing = await advance(session, room)
+    except RoomGoneError as e:
+        raise HTTPException(status.HTTP_410_GONE, str(e)) from None
     await publish(redis, room.id, "now_playing")
     return now_playing
 
@@ -72,18 +84,17 @@ async def stream(
     Anyone with the room id can listen. The connection is refused with code 4404 if the
     room doesn't exist, or 4410 if it's closed or expired.
     """
-    room = await session.get(Room, room_id)
+    try:
+        await room_service.get_open_room(session, room_id)
+    except RoomNotFoundError as e:
+        await websocket.close(code=ROOM_NOT_FOUND, reason=str(e))
+        return
+    except RoomGoneError as e:
+        await websocket.close(code=ROOM_GONE, reason=str(e))
+        return
     # Give the database connection back now: this socket may stay open for hours, and
     # holding a connection per phone would quickly use up the pool.
     await session.commit()
-    if room is None:
-        await websocket.close(code=ROOM_NOT_FOUND, reason="Room not found")
-        return
-    try:
-        ensure_room_open(room)
-    except HTTPException as e:
-        await websocket.close(code=ROOM_GONE, reason=e.detail)
-        return
 
     await websocket.accept()
     # Two jobs run side by side until either one ends: forward events to the phone, and

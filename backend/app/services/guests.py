@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import new_guest_token
 from app.models import Guest, Room
+from app.services.rooms import RoomLockedError, ensure_open
 
 # Name Postgres gives the UniqueConstraint("room_id", "nickname") in models/guest.py.
 NICKNAME_TAKEN = "guests_room_id_nickname_key"
@@ -23,8 +24,12 @@ def _broken_rule(error: IntegrityError) -> str | None:
 async def join_room(session: AsyncSession, room: Room, nickname: str) -> tuple[Guest, str]:
     """Add a guest to the room. Returns (guest, raw token to hand to them once).
 
-    The caller checks that the room is open and unlocked first.
+    RoomGoneError if the room is closed or expired, RoomLockedError if the host locked it,
+    NicknameTakenError if someone in the room already has that nickname.
     """
+    ensure_open(room)
+    if room.is_locked:
+        raise RoomLockedError("This room is locked")
     token, token_hash = new_guest_token()
     guest = Guest(room_id=room.id, nickname=nickname, token_hash=token_hash, is_kicked=False)
     try:

@@ -27,6 +27,18 @@ class HostHasOpenRoomError(Exception):
     """The host already has an open room; they must close it first."""
 
 
+class RoomNotFoundError(Exception):
+    """No room has that id."""
+
+
+class RoomGoneError(Exception):
+    """The room was closed or has expired. The message says which."""
+
+
+class RoomLockedError(Exception):
+    """The host locked the room, so no new guests can join."""
+
+
 def _broken_rule(error: IntegrityError) -> str | None:
     """The name of the database rule an insert broke, e.g. 'rooms_join_code_key'."""
     return getattr(error.orig.__cause__, "constraint_name", None)
@@ -72,6 +84,7 @@ async def create_room(session: AsyncSession, host: Host, mode: str) -> Room:
 
 async def update_room(session: AsyncSession, room: Room, changes: RoomUpdate) -> Room:
     """Apply only the fields the client sent (is_locked and/or mode)."""
+    ensure_open(room)
     for field, value in changes.model_dump(exclude_none=True).items():
         setattr(room, field, value)
     await session.commit()
@@ -86,6 +99,23 @@ async def close_room(session: AsyncSession, room: Room) -> Room:
         await session.commit()
         await session.refresh(room)
     return room
+
+
+def ensure_open(room: Room) -> Room:
+    """Return the room if it's still usable. RoomGoneError if it was closed or has expired."""
+    if room.closed_at is not None:
+        raise RoomGoneError("This room is closed")
+    if room.expires_at <= datetime.now(UTC):
+        raise RoomGoneError("This room has expired")
+    return room
+
+
+async def get_open_room(session: AsyncSession, room_id: int) -> Room:
+    """The room with this id, if it's still open. RoomNotFoundError or RoomGoneError if not."""
+    room = await session.get(Room, room_id)
+    if room is None:
+        raise RoomNotFoundError("Room not found")
+    return ensure_open(room)
 
 
 async def get_room_by_code(session: AsyncSession, code: str) -> Room | None:

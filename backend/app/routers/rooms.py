@@ -6,12 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.redis import get_redis
-from app.core.security import ensure_room_open, get_current_host, get_owned_room
+from app.core.security import get_current_host, get_owned_room
 from app.models import Host, Room
 from app.schemas.rooms import RoomCreate, RoomOut, RoomUpdate
 from app.services import rooms as room_service
 from app.services.pubsub import publish
-from app.services.rooms import HostHasOpenRoomError, JoinCodeUnavailableError
+from app.services.rooms import HostHasOpenRoomError, JoinCodeUnavailableError, RoomGoneError
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
 
@@ -51,7 +51,10 @@ async def get_room_by_code(code: str, session: AsyncSession = Depends(get_sessio
     room = await room_service.get_room_by_code(session, code)
     if room is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No room with that code")
-    return ensure_room_open(room)
+    try:
+        return room_service.ensure_open(room)
+    except RoomGoneError as e:
+        raise HTTPException(status.HTTP_410_GONE, str(e)) from None
 
 
 @router.patch("/{room_id}", response_model=RoomOut)
@@ -61,8 +64,10 @@ async def update_room(
     session: AsyncSession = Depends(get_session),
 ):
     """Change room settings (lock, mode). Host only. 410 if the room is closed or expired."""
-    ensure_room_open(room)
-    return await room_service.update_room(session, room, changes)
+    try:
+        return await room_service.update_room(session, room, changes)
+    except RoomGoneError as e:
+        raise HTTPException(status.HTTP_410_GONE, str(e)) from None
 
 
 @router.delete("/{room_id}", status_code=status.HTTP_204_NO_CONTENT)

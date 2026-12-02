@@ -6,13 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.redis import get_redis
-from app.core.security import ensure_room_open, get_owned_room, get_room
+from app.core.security import get_owned_room, get_room
 from app.models import Room
 from app.schemas.guests import GuestJoin, GuestJoinOut, GuestOut
 from app.services import guests as guest_service
 from app.services import rooms as room_service
 from app.services.guests import NicknameTakenError
 from app.services.pubsub import publish
+from app.services.rooms import RoomGoneError, RoomLockedError
 
 router = APIRouter(prefix="/rooms", tags=["guests"])
 
@@ -32,11 +33,12 @@ async def join_room(
     room = await room_service.get_room_by_code(session, code)
     if room is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No room with that code")
-    ensure_room_open(room)
-    if room.is_locked:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "This room is locked")
     try:
         guest, token = await guest_service.join_room(session, room, body.nickname)
+    except RoomGoneError as e:
+        raise HTTPException(status.HTTP_410_GONE, str(e)) from None
+    except RoomLockedError as e:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from None
     except NicknameTakenError:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "That nickname is taken in this room"

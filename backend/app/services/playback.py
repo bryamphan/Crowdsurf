@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models import QueueItem, Room
+from app.services.rooms import ensure_open
 
 # QueueItem.track and .added_by aren't loaded unless you ask (lazy="raise"). Add this to
 # every query whose results get returned by the API.
@@ -44,12 +45,19 @@ async def get_history(session: AsyncSession, room_id: int, limit: int) -> list[Q
 async def advance(session: AsyncSession, room: Room) -> QueueItem | None:
     """Finish the current song and start the highest-ranked queued one.
 
-    Returns the song that's now playing, or None if the queue was empty. The caller checks
-    that the room is still open (see ensure_room_open in core/security.py).
+    Returns the song that's now playing, or None if the queue was empty. RoomGoneError if
+    the room is closed or expired.
     """
     # Lock this room's row until we commit. If the host double-clicks "next", the second
-    # request waits here instead of both requests picking the same song.
-    await session.execute(select(Room.id).where(Room.id == room.id).with_for_update())
+    # request waits here instead of both requests picking the same song. populate_existing
+    # re-reads the row under the lock, so a room closed a moment ago is seen as closed.
+    locked = await session.scalar(
+        select(Room)
+        .where(Room.id == room.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    ensure_open(locked)
 
     current = await session.scalar(
         select(QueueItem).where(QueueItem.room_id == room.id, QueueItem.status == "playing")
