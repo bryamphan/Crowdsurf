@@ -213,11 +213,11 @@ async def test_add_rejects_kicked_guests(client, make_guest, auth_headers):
     assert resp.status_code == 403
 
 
-async def test_add_to_locked_room_is_403(client, make_room, make_guest, auth_headers):
+async def test_guest_already_in_locked_room_can_add(client, make_room, make_guest, auth_headers):
     room = await make_room(is_locked=True)
     guest = await make_guest(room=room)
     resp = await client.post(url(room), json=song(), headers=auth_headers(guest))
-    assert resp.status_code == 403
+    assert resp.status_code == 201
 
 
 @pytest.mark.parametrize(

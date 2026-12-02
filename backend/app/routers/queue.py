@@ -32,8 +32,8 @@ async def add_to_queue(
 ):
     """Add a song by its iTunes id. The server looks up the song's details itself.
 
-    403 if the room is locked, 404 if iTunes has no playable song with that id,
-    409 if it's already queued or playing, 502 if iTunes is down.
+    404 if iTunes has no playable song with that id, 409 if it's already queued or
+    playing, 502 if iTunes is down. A locked room still accepts songs from its guests.
     """
     try:
         item = await queue_service.add_song(session, room_id, guest, song)

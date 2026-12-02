@@ -25,9 +25,7 @@ async def get_queue(session: AsyncSession, room_id: int) -> list[QueueItem]:
 
 
 async def add_song(session: AsyncSession, room_id: int, guest: Guest, song: TrackIn) -> QueueItem:
-    room = await _guest_room(session, room_id, guest)
-    if room.is_locked:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "The host locked the queue")
+    await _guest_room(session, room_id, guest)
 
     # don't allow the same song twice if it's already queued or playing
     duplicate = await session.scalar(

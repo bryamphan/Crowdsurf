@@ -69,7 +69,9 @@ Host-only endpoints need `Authorization: Bearer <token>` with the token from sig
 
 Voting is a `PUT` on purpose. Sending the same vote twice doesn't count twice, and sending `0` takes your vote back.
 
-Adding a song returns `409` if it's already queued or playing, and `403` if the host locked the room. Removing a song is the one endpoint that takes either token: the room's host can remove any queued song, and a guest can remove only songs they added. Anyone else gets `403`.
+Locking a room (`PATCH /rooms/{id}` with `{"is_locked": true}`) only stops new people from joining: `POST /rooms/{code}/join` returns `403`. Guests already inside can still add, vote on, and remove songs. Since a join code can be texted or screenshotted, locking is also what keeps a kicked guest from rejoining under a new nickname.
+
+Adding a song returns `409` if it's already queued or playing. Removing a song is the one endpoint that takes either token: the room's host can remove any queued song, and a guest can remove only songs they added. Anyone else gets `403`.
 
 ### Live updates
 
