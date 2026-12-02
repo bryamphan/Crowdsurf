@@ -1,21 +1,29 @@
 """Guest endpoints: join a room, list who's in it, and kick someone."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.redis import get_redis
 from app.core.security import ensure_room_open, get_owned_room, get_room
 from app.models import Room
 from app.schemas.guests import GuestJoin, GuestJoinOut, GuestOut
 from app.services import guests as guest_service
 from app.services import rooms as room_service
 from app.services.guests import NicknameTakenError
+from app.services.pubsub import publish
 
 router = APIRouter(prefix="/rooms", tags=["guests"])
 
 
 @router.post("/{code}/join", status_code=status.HTTP_201_CREATED, response_model=GuestJoinOut)
-async def join_room(code: str, body: GuestJoin, session: AsyncSession = Depends(get_session)):
+async def join_room(
+    code: str,
+    body: GuestJoin,
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
+):
     """Join a room with a nickname and receive a guest token.
 
     404 if no room has that code, 410 if it's closed or expired, 403 if the host locked it,
@@ -33,6 +41,7 @@ async def join_room(code: str, body: GuestJoin, session: AsyncSession = Depends(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "That nickname is taken in this room"
         ) from None
+    await publish(redis, room.id, "guests_updated")
     return GuestJoinOut(token=token, guest=guest, room=room)
 
 
@@ -47,9 +56,11 @@ async def kick_guest(
     guest_id: int,
     room: Room = Depends(get_owned_room),
     session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
 ):
     """Kick a guest. Host only. 404 if the guest isn't in this room; kicking twice is fine."""
     guest = await guest_service.get_guest_in_room(session, room.id, guest_id)
     if guest is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Guest not found in this room")
     await guest_service.kick_guest(session, guest)
+    await publish(redis, room.id, "guests_updated")

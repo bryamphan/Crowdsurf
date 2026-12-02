@@ -116,6 +116,30 @@ async def test_closing_the_room_is_pushed(client, redis, make_host, make_room, a
     await phone.hang_up()
 
 
+async def test_join_is_pushed(client, redis, make_room):
+    room = await make_room(join_code="LIVE01")
+    phone = FakePhone(room.id)
+    await phone.connect()
+    await wait_for_listener(redis, room.id)
+
+    await client.post(f"/api/v1/rooms/{room.join_code}/join", json={"nickname": "dj"})
+    assert await phone.receive_event() == {"type": "guests_updated"}
+    await phone.hang_up()
+
+
+async def test_kick_is_pushed(client, redis, make_host, make_room, make_guest, auth_headers):
+    host = await make_host()
+    room = await make_room(host=host)
+    guest = await make_guest(room=room)
+    phone = FakePhone(room.id)
+    await phone.connect()
+    await wait_for_listener(redis, room.id)
+
+    await client.delete(f"/api/v1/rooms/{room.id}/guests/{guest.id}", headers=auth_headers(host))
+    assert await phone.receive_event() == {"type": "guests_updated"}
+    await phone.hang_up()
+
+
 async def test_phone_is_told_to_reconnect_if_redis_drops(client, make_room, monkeypatch):
     async def redis_goes_away(redis, room_id):
         raise ConnectionError("Redis restarted")

@@ -7,6 +7,7 @@ server reaches phones connected to any of them.
     {"type": "queue_updated"}   a song was added, removed, or voted on
     {"type": "now_playing"}     the host moved to the next song (the queue changed too)
     {"type": "room_closed"}     the host ended the party
+    {"type": "guests_updated"}  someone joined or was kicked
 """
 
 import json
@@ -19,7 +20,7 @@ from redis.exceptions import RedisError
 
 logger = logging.getLogger(__name__)
 
-EventType = Literal["queue_updated", "now_playing", "room_closed"]
+EventType = Literal["queue_updated", "now_playing", "room_closed", "guests_updated"]
 
 
 def channel(room_id: int) -> str:
