@@ -4,11 +4,18 @@ Every test fakes iTunes with http_mock, so no real request ever leaves the machi
 """
 
 import httpx
+import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.services.itunes import ITUNES_SEARCH_URL, cache_key
 
 SEARCH = "/api/v1/tracks/search"
+
+
+@pytest.fixture(autouse=True)
+async def logged_in(client, make_guest, auth_headers):
+    """Search needs a guest token, so every request in this file is sent as a guest."""
+    client.headers.update(auth_headers(await make_guest()))
 
 
 def itunes_song(track_id=1, **overrides) -> dict:
@@ -123,3 +130,14 @@ async def test_search_works_when_redis_is_down(client, http_mock, redis, monkeyp
     http_mock.get(ITUNES_SEARCH_URL).respond(json={"results": [itunes_song(1)]})
     resp = await client.get(SEARCH, params={"q": "x"})
     assert resp.status_code == 200 and [t["external_id"] for t in resp.json()] == ["1"]
+
+
+async def test_search_requires_guest_token(client):
+    del client.headers["Authorization"]
+    assert (await client.get(SEARCH, params={"q": "x"})).status_code == 401
+
+
+async def test_kicked_guest_cannot_search(client, make_guest, auth_headers):
+    kicked = await make_guest(is_kicked=True)
+    resp = await client.get(SEARCH, params={"q": "x"}, headers=auth_headers(kicked))
+    assert resp.status_code == 403
