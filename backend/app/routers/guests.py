@@ -1,27 +1,55 @@
 """Guest endpoints: join a room, list who's in it, and kick someone."""
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_session
+from app.core.security import ensure_room_open, get_owned_room, get_room
+from app.models import Room
+from app.schemas.guests import GuestJoin, GuestJoinOut, GuestOut
+from app.services import guests as guest_service
+from app.services import rooms as room_service
+from app.services.guests import NicknameTakenError
 
 router = APIRouter(prefix="/rooms", tags=["guests"])
 
 
-def _todo() -> None:
-    raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "Not implemented yet")
+@router.post("/{code}/join", status_code=status.HTTP_201_CREATED, response_model=GuestJoinOut)
+async def join_room(code: str, body: GuestJoin, session: AsyncSession = Depends(get_session)):
+    """Join a room with a nickname and receive a guest token.
+
+    404 if no room has that code, 410 if it's closed or expired, 403 if the host locked it,
+    409 if the nickname is taken in this room.
+    """
+    room = await room_service.get_room_by_code(session, code)
+    if room is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No room with that code")
+    ensure_room_open(room)
+    if room.is_locked:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This room is locked")
+    try:
+        guest, token = await guest_service.join_room(session, room, body.nickname)
+    except NicknameTakenError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "That nickname is taken in this room"
+        ) from None
+    return GuestJoinOut(token=token, guest=guest, room=room)
 
 
-@router.post("/{code}/join", status_code=status.HTTP_201_CREATED)
-async def join_room(code: str):
-    """Join a room with a nickname and receive a guest token."""
-    _todo()
-
-
-@router.get("/{room_id}/guests")
-async def list_guests(room_id: int):
-    """List guests in a room."""
-    _todo()
+@router.get("/{room_id}/guests", response_model=list[GuestOut])
+async def list_guests(room: Room = Depends(get_room), session: AsyncSession = Depends(get_session)):
+    """List guests in a room, in the order they joined. Kicked guests are left out."""
+    return await guest_service.list_guests(session, room.id)
 
 
 @router.delete("/{room_id}/guests/{guest_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def kick_guest(room_id: int, guest_id: int):
-    """Kick a guest. Host only."""
-    _todo()
+async def kick_guest(
+    guest_id: int,
+    room: Room = Depends(get_owned_room),
+    session: AsyncSession = Depends(get_session),
+):
+    """Kick a guest. Host only. 404 if the guest isn't in this room; kicking twice is fine."""
+    guest = await guest_service.get_guest_in_room(session, room.id, guest_id)
+    if guest is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Guest not found in this room")
+    await guest_service.kick_guest(session, guest)
