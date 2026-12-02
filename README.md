@@ -69,6 +69,8 @@ Host-only endpoints need `Authorization: Bearer <token>` with the token from sig
 
 Voting is a `PUT` on purpose. Sending the same vote twice doesn't count twice, and sending `0` takes your vote back.
 
+Adding a song returns `409` if it's already queued or playing, and `403` if the host locked the room. Guests can only remove songs they added.
+
 ### Live updates
 
 Connect a WebSocket to `/api/v1/rooms/{id}/stream` (no login needed). The server sends small JSON messages that say something changed, and the app re-fetches whatever it needs:

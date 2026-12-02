@@ -49,7 +49,7 @@ The first run takes a few minutes. When it's up, check:
 - http://localhost:8000/docs lists every endpoint (Swagger). You'll use this page constantly to test the backend.
 - http://localhost:5173 shows the frontend
 
-Currently: Auth, rooms, and playback work.
+Currently: Auth, rooms, queue, and playback work.
 
 Stop everything with `Ctrl+C` or `docker compose down`. Your code edits reload automatically while it's running; no need to restart.
 
