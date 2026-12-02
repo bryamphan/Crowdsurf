@@ -298,6 +298,52 @@ async def test_remove_song_from_another_room_is_404(
     assert resp.status_code == 404
 
 
+async def test_host_removes_any_song_in_their_room(
+    client, make_host, make_room, make_queue_item, auth_headers
+):
+    host = await make_host()
+    room = await make_room(host=host)
+    item = await make_queue_item(room=room)  # added by a guest, not the host
+
+    resp = await client.delete(url(room, f"/{item.id}"), headers=auth_headers(host))
+    assert resp.status_code == 204
+    assert (await client.get(url(room))).json() == []
+
+
+async def test_host_cannot_remove_from_another_hosts_room(
+    client, make_host, make_room, make_queue_item, auth_headers
+):
+    room = await make_room()
+    other_host = await make_host()
+    await make_room(host=other_host)  # they host a room, just not this one
+    item = await make_queue_item(room=room)
+
+    resp = await client.delete(url(room, f"/{item.id}"), headers=auth_headers(other_host))
+    assert resp.status_code == 403
+    assert len((await client.get(url(room))).json()) == 1
+
+
+async def test_host_remove_in_closed_room_is_410(
+    client, make_host, make_room, make_queue_item, auth_headers
+):
+    host = await make_host()
+    room = await make_room(host=host, closed_at=datetime.now(UTC))
+    item = await make_queue_item(room=room)
+
+    resp = await client.delete(url(room, f"/{item.id}"), headers=auth_headers(host))
+    assert resp.status_code == 410
+
+
+async def test_remove_with_invalid_token_is_401(client, make_room, make_queue_item):
+    room = await make_room()
+    item = await make_queue_item(room=room)
+
+    resp = await client.delete(
+        url(room, f"/{item.id}"), headers={"Authorization": "Bearer not-a-real-token"}
+    )
+    assert resp.status_code == 401
+
+
 async def vote(client, room, item, guest, value, auth_headers):
     return await client.put(
         url(room, f"/{item.id}/vote"), json={"value": value}, headers=auth_headers(guest)

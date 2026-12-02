@@ -131,6 +131,26 @@ async def get_current_guest(
     return guest
 
 
+async def get_current_host_or_guest(
+    creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+    session: AsyncSession = Depends(get_session),
+) -> Host | Guest:
+    """The host or guest making the request, for the few endpoints both can use
+    (removing a song). The service decides what each one is allowed to do.
+
+    401 if the token is missing or invalid, 403 if the guest was kicked.
+    """
+    if creds is None:
+        raise _unauthorized()
+    host_id = decode_host_token(creds.credentials)
+    if host_id is None:
+        return await get_current_guest(creds, session)
+    host = await session.get(Host, host_id)
+    if host is None:
+        raise _unauthorized("Invalid or expired token")
+    return host
+
+
 # --- Room access ------------------------------------------------------------------
 # For endpoints under /rooms/{room_id}. Take the room as a dependency instead of the id:
 #

@@ -6,11 +6,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import ensure_room_open
-from app.models import Guest, QueueItem, Room, Track, Vote
+from app.models import Guest, Host, QueueItem, Room, Track, Vote
 from app.schemas.queue import TrackIn
 from app.services import itunes
-from app.services.playback import UP_NEXT_ORDER, WITH_DETAILS
-from app.schemas.queue import TrackIn
 from app.services.playback import UP_NEXT_ORDER, WITH_DETAILS
 
 
@@ -68,10 +66,17 @@ async def add_song(session: AsyncSession, room_id: int, guest: Guest, song: Trac
     return await _get_item(session, room_id, item.id)
 
 
-async def remove_song(session: AsyncSession, room_id: int, item_id: int, guest: Guest) -> None:
-    await _guest_room(session, room_id, guest)
+async def remove_song(
+    session: AsyncSession, room_id: int, item_id: int, caller: Host | Guest
+) -> None:
+    if isinstance(caller, Host):
+        room = await _open_room(session, room_id)
+        if room.host_id != caller.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the room's host can do this")
+    else:
+        await _guest_room(session, room_id, caller)
     item = await _queued_item(session, room_id, item_id)
-    if item.added_by_guest_id != guest.id:
+    if isinstance(caller, Guest) and item.added_by_guest_id != caller.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You can only remove songs you added")
     item.status = "removed"
     await session.commit()
@@ -101,11 +106,15 @@ async def vote(
     return await _get_item(session, room_id, item.id)
 
 
-async def _guest_room(session: AsyncSession, room_id: int, guest: Guest) -> Room:
+async def _open_room(session: AsyncSession, room_id: int) -> Room:
     room = await session.get(Room, room_id)
     if room is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Room not found")
-    ensure_room_open(room)
+    return ensure_room_open(room)
+
+
+async def _guest_room(session: AsyncSession, room_id: int, guest: Guest) -> Room:
+    room = await _open_room(session, room_id)
     if guest.room_id != room.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You're not in this room")
     return room

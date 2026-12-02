@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.redis import get_redis
-from app.core.security import get_current_guest
-from app.models import Guest
+from app.core.security import get_current_guest, get_current_host_or_guest
+from app.models import Guest, Host
 from app.schemas.queue import QueueItemOut, TrackIn, VoteIn
 from app.services import queue as queue_service
 from app.services.itunes import ITunesUnavailableError
@@ -49,12 +49,12 @@ async def add_to_queue(
 async def remove_from_queue(
     room_id: int,
     item_id: int,
-    guest: Guest = Depends(get_current_guest),
+    caller: Host | Guest = Depends(get_current_host_or_guest),
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),
 ):
-    """Remove a song from the queue."""
-    await queue_service.remove_song(session, room_id, item_id, guest)
+    """Remove a song from the queue: the room's host, or the guest who added it."""
+    await queue_service.remove_song(session, room_id, item_id, caller)
     await publish(redis, room_id, "queue_updated")
 
 

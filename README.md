@@ -53,7 +53,7 @@ Search
 Queue and votes
   GET     /rooms/{id}/queue                 ranked queue
   POST    /rooms/{id}/queue                 add a song
-  DELETE  /rooms/{id}/queue/{itemId}        remove a song
+  DELETE  /rooms/{id}/queue/{itemId}        remove a song (host, or the guest who added it)
   PUT     /rooms/{id}/queue/{itemId}/vote   vote 1, -1, or 0
 
 Playback
@@ -69,7 +69,7 @@ Host-only endpoints need `Authorization: Bearer <token>` with the token from sig
 
 Voting is a `PUT` on purpose. Sending the same vote twice doesn't count twice, and sending `0` takes your vote back.
 
-Adding a song returns `409` if it's already queued or playing, and `403` if the host locked the room. Guests can only remove songs they added.
+Adding a song returns `409` if it's already queued or playing, and `403` if the host locked the room. Removing a song is the one endpoint that takes either token: the room's host can remove any queued song, and a guest can remove only songs they added. Anyone else gets `403`.
 
 ### Live updates
 
