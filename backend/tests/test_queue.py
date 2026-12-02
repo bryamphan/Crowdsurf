@@ -4,26 +4,35 @@ import asyncio
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
+from app.services.itunes import ITUNES_LOOKUP_URL
 from app.services.pubsub import subscribe
 from tests.test_pubsub import wait_for_listener
+from tests.test_tracks import itunes_song
 
 
 def url(room, path: str = "") -> str:
     return f"/api/v1/rooms/{room.id}/queue{path}"
 
 
-def song(external_id: str = "111", **fields) -> dict:
-    return {
-        "external_id": external_id,
-        "title": "Dancing Queen",
-        "artist": "ABBA",
-        "album_art_url": "https://example.com/art.jpg",
-        "preview_url": "https://example.com/preview.m4a",
-        "duration_ms": 230_000,
-        **fields,
-    }
+def song(external_id: str = "111") -> dict:
+    """The add-song body: just the iTunes id. The server looks up everything else."""
+    return {"external_id": external_id}
+
+
+@pytest.fixture(autouse=True)
+def itunes_lookup(http_mock):
+    """Fakes iTunes lookup: every id is "Dancing Queen" by ABBA. Returns the route, so a
+    test can check `itunes_lookup.called` or swap in another response."""
+
+    def found(request):
+        track_id = int(request.url.params["id"])
+        song = itunes_song(track_id, trackName="Dancing Queen", artistName="ABBA")
+        return httpx.Response(200, json={"results": [song]})
+
+    return http_mock.get(ITUNES_LOOKUP_URL).mock(side_effect=found)
 
 
 async def test_queue_is_empty_for_new_room(client, make_room):
@@ -101,20 +110,62 @@ async def test_add_song(client, make_guest, auth_headers):
     assert [i["id"] for i in queue] == [body["id"]]
 
 
-async def test_same_song_in_two_rooms_shares_one_track(client, make_guest, auth_headers):
-    a = await make_guest()
-    b = await make_guest()
-    first = await client.post(
-        f"/api/v1/rooms/{a.room_id}/queue", json=song(), headers=auth_headers(a)
+async def test_add_uses_itunes_details_not_the_request(client, make_guest, auth_headers):
+    guest = await make_guest()
+    fake = {**song(), "title": "HACKED", "preview_url": "https://evil.example/a.mp3"}
+    resp = await client.post(
+        f"/api/v1/rooms/{guest.room_id}/queue", json=fake, headers=auth_headers(guest)
     )
-    second = await client.post(
-        f"/api/v1/rooms/{b.room_id}/queue",
-        json=song(title="Dancing Queen (Remastered)"),
-        headers=auth_headers(b),
+    assert resp.status_code == 201
+    assert resp.json()["track"]["title"] == "Dancing Queen"
+    assert resp.json()["track"]["preview_url"] == "https://example.com/preview/111.m4a"
+
+
+async def test_existing_track_is_reused_and_never_overwritten(
+    client, make_guest, make_track, make_queue_item, auth_headers, itunes_lookup
+):
+    track = await make_track(external_id="111", title="Real Song")
+    victim = await make_queue_item(track=track)
+    attacker = await make_guest()  # a guest in a different room
+    resp = await client.post(
+        f"/api/v1/rooms/{attacker.room_id}/queue",
+        json={**song("111"), "title": "HACKED"},
+        headers=auth_headers(attacker),
     )
-    assert first.status_code == second.status_code == 201
-    assert first.json()["track"]["id"] == second.json()["track"]["id"]
-    assert second.json()["track"]["title"] == "Dancing Queen (Remastered)"
+    assert resp.status_code == 201
+    assert resp.json()["track"]["id"] == track.id
+    assert not itunes_lookup.called  # the saved row is reused, no iTunes call
+
+    victim_queue = (await client.get(f"/api/v1/rooms/{victim.room_id}/queue")).json()
+    assert victim_queue[0]["track"]["title"] == "Real Song"
+
+
+@pytest.mark.parametrize(
+    "results",
+    [
+        [],  # iTunes doesn't know the id
+        [itunes_song(111, previewUrl=None)],  # no preview, so nothing to play
+        [itunes_song(222)],  # a different id came back (e.g. an album's songs)
+    ],
+)
+async def test_add_unknown_song_is_404(client, make_guest, auth_headers, itunes_lookup, results):
+    itunes_lookup.mock(
+        side_effect=None, return_value=httpx.Response(200, json={"results": results})
+    )
+    guest = await make_guest()
+    resp = await client.post(
+        f"/api/v1/rooms/{guest.room_id}/queue", json=song("111"), headers=auth_headers(guest)
+    )
+    assert resp.status_code == 404
+
+
+async def test_add_when_itunes_is_down_is_502(client, make_guest, auth_headers, itunes_lookup):
+    itunes_lookup.mock(side_effect=httpx.ConnectTimeout("too slow"))
+    guest = await make_guest()
+    room_url = f"/api/v1/rooms/{guest.room_id}/queue"
+    resp = await client.post(room_url, json=song(), headers=auth_headers(guest))
+    assert resp.status_code == 502
+    assert (await client.get(room_url)).json() == []
 
 
 async def test_adding_a_song_already_queued_is_409(client, make_room, make_guest, auth_headers):
@@ -135,6 +186,7 @@ async def test_song_can_be_added_again_after_it_played(
     await make_queue_item(room=room, track=track, status="played")
     resp = await client.post(url(room), json=song("111"), headers=auth_headers(guest))
     assert resp.status_code == 201
+    assert resp.json()["track"]["id"] == track.id
 
 
 async def test_add_requires_guest_login(client, make_room, make_host, auth_headers):
@@ -185,20 +237,22 @@ async def test_add_to_closed_or_expired_room_is_410(
 
 
 @pytest.mark.parametrize(
-    "bad",
+    "body",
     [
+        {},
         {"external_id": ""},
-        {"title": ""},
-        {"artist": "x" * 256},
-        {"duration_ms": -1},
+        {"external_id": "abc"},
+        {"external_id": "1" * 21},
+        {"external_id": "12 34"},
     ],
 )
-async def test_add_validates_song(client, make_guest, auth_headers, bad):
+async def test_add_validates_external_id(client, make_guest, auth_headers, itunes_lookup, body):
     guest = await make_guest()
     resp = await client.post(
-        f"/api/v1/rooms/{guest.room_id}/queue", json=song(**bad), headers=auth_headers(guest)
+        f"/api/v1/rooms/{guest.room_id}/queue", json=body, headers=auth_headers(guest)
     )
     assert resp.status_code == 422
+    assert not itunes_lookup.called  # bad ids never reach iTunes
 
 
 async def test_guest_removes_own_song(client, make_room, make_guest, make_queue_item, auth_headers):

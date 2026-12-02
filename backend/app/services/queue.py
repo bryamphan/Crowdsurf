@@ -8,6 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import ensure_room_open
 from app.models import Guest, QueueItem, Room, Track, Vote
 from app.schemas.queue import TrackIn
+from app.services import itunes
+from app.services.playback import UP_NEXT_ORDER, WITH_DETAILS
+from app.schemas.queue import TrackIn
 from app.services.playback import UP_NEXT_ORDER, WITH_DETAILS
 
 
@@ -42,15 +45,22 @@ async def add_song(session: AsyncSession, room_id: int, guest: Guest, song: Trac
         raise HTTPException(status.HTTP_409_CONFLICT, "That song is already in the queue")
 
     # reuse the track row if someone added this song before
-    track_id = await session.scalar(
-        insert(Track)
-        .values(**song.model_dump())
-        .on_conflict_do_update(
-            index_elements=[Track.external_id],
-            set_=song.model_dump(exclude={"external_id"}),
+    track_id = await session.scalar(select(Track.id).where(Track.external_id == song.external_id))
+    if track_id is None:
+        # first time anyone adds this song: get the real details from iTunes, never
+        # from the request, since every room shares the tracks table.
+        found = await itunes.lookup(song.external_id)  # ITunesUnavailableError -> 502 in router
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Song not found")
+        track_id = await session.scalar(
+            insert(Track)
+            .values(**found.model_dump())
+            .on_conflict_do_update(
+                index_elements=[Track.external_id],
+                set_=found.model_dump(exclude={"external_id"}),
+            )
+            .returning(Track.id)
         )
-        .returning(Track.id)
-    )
 
     item = QueueItem(room_id=room_id, track_id=track_id, added_by_guest_id=guest.id)
     session.add(item)

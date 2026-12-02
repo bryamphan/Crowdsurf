@@ -1,6 +1,6 @@
 """Queue and voting endpoints: the core of Crowdsurf."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,7 @@ from app.core.security import get_current_guest
 from app.models import Guest
 from app.schemas.queue import QueueItemOut, TrackIn, VoteIn
 from app.services import queue as queue_service
+from app.services.itunes import ITunesUnavailableError
 from app.services.pubsub import publish
 
 router = APIRouter(prefix="/rooms/{room_id}/queue", tags=["queue"])
@@ -29,8 +30,17 @@ async def add_to_queue(
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),
 ):
-    """Add a song to the queue."""
-    item = await queue_service.add_song(session, room_id, guest, song)
+    """Add a song by its iTunes id. The server looks up the song's details itself.
+
+    403 if the room is locked, 404 if iTunes has no playable song with that id,
+    409 if it's already queued or playing, 502 if iTunes is down.
+    """
+    try:
+        item = await queue_service.add_song(session, room_id, guest, song)
+    except ITunesUnavailableError:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Song lookup is unavailable, please try again"
+        ) from None
     await publish(redis, room_id, "queue_updated")
     return item
 

@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.schemas.tracks import TrackSearchResult
 
 ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
+ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
 SEARCH_LIMIT = 25  # results per search
 TIMEOUT_SECONDS = 5.0
 
@@ -46,17 +47,32 @@ def _to_result(item: dict) -> TrackSearchResult | None:
     )
 
 
-async def fetch_from_itunes(query: str) -> list[TrackSearchResult]:
-    """Ask iTunes for songs matching the query. No caching here."""
-    params = {"term": query, "media": "music", "entity": "song", "limit": SEARCH_LIMIT}
+async def _fetch(url: str, params: dict) -> list[TrackSearchResult]:
+    """GET an iTunes endpoint and convert the playable songs. No caching here."""
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-            resp = await client.get(ITUNES_SEARCH_URL, params=params)
+            resp = await client.get(url, params=params)
             resp.raise_for_status()
             items = resp.json().get("results", [])
     except (httpx.HTTPError, ValueError, AttributeError) as e:
         raise ITunesUnavailableError from e
     return [r for item in items if isinstance(item, dict) and (r := _to_result(item))]
+
+
+async def fetch_from_itunes(query: str) -> list[TrackSearchResult]:
+    """Ask iTunes for songs matching the query."""
+    params = {"term": query, "media": "music", "entity": "song", "limit": SEARCH_LIMIT}
+    return await _fetch(ITUNES_SEARCH_URL, params)
+
+
+async def lookup(external_id: str) -> TrackSearchResult | None:
+    """One song by its iTunes id, straight from iTunes (so the details can be trusted).
+
+    None if iTunes doesn't know that id, it isn't a song, or it has no preview.
+    Raises ITunesUnavailableError if iTunes is down.
+    """
+    results = await _fetch(ITUNES_LOOKUP_URL, {"id": external_id})
+    return next((r for r in results if r.external_id == external_id), None)
 
 
 async def search(redis: Redis, query: str) -> list[TrackSearchResult]:
