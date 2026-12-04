@@ -8,11 +8,13 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
+from app.core.errors import add_error_handlers
 from app.routers import auth, guests, health, playback, queue, rooms, tracks
 
 settings = get_settings()
 
 app = FastAPI(title="Crowdsurf API", version="0.1.0")
+add_error_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,
