@@ -42,17 +42,5 @@ services:
       redis:
         condition: service_healthy
 
-  web:
-    build: ./frontend
-    environment:
-      API_PROXY_TARGET: http://api:8000
-    ports:
-      - "5173:5173"
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-    depends_on:
-      - api
-
 volumes:
   pgdata:

@@ -10,7 +10,6 @@ Every house party has the same problem: one person has the aux and everyone else
 - Database: PostgreSQL
 - Cache and pub/sub: Redis
 - Real-time updates: WebSockets
-- Frontend: React + Vite (mobile-first)
 - Music data: iTunes Search API (search and 30-second previews)
 - Local dev: Docker Compose
 
@@ -101,15 +100,27 @@ Six tables: `hosts`, `rooms`, `guests`, `tracks`, `queue_items`, and `votes`.
 
 ## Running Crowdsurf
 
-You'll need Docker, here are the steps to run it:
+You'll need Docker and Python 3.12 or newer.
 
-```bash
-cp .env.example .env
-docker compose up --build
-```
+1. Create your settings file:
 
-The API is on http://localhost:8000 (docs at `/docs`) and the frontend is on http://localhost:5173.
-Currently, the auth, rooms, guests, search, queue, and playback endpoints and live updates work.
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Generate a secret:
+
+   ```bash
+   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
+
+3. Open `.env` and paste the result right after `JWT_SECRET=`, with no spaces.
+
+4. Start everything:
+
+   ```bash
+   docker compose up --build
+   ```
 
 ### Load sample data
 
