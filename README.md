@@ -111,6 +111,23 @@ docker compose up --build
 The API is on http://localhost:8000 (docs at `/docs`) and the frontend is on http://localhost:5173.
 Currently, the auth, rooms, guests, search, queue, and playback endpoints and live updates work.
 
+### Load sample data
+
+`backend/seed.py` fills the database with a demo party so you can try every endpoint right away: a host, an open room with the join code `PARTY7`, four guests, a ranked queue with votes, a song playing, and two in the history.
+
+```bash
+docker compose exec api python seed.py          # with Docker
+python seed.py                                  # without Docker, from backend/ with .venv active
+```
+
+It prints the host login (`dj@crowdsurf.app` / `demo-password-123`), a host token, and a token for each guest. Paste a token into the "Authorize" button at `/docs`, or send it as `Authorization: Bearer <token>` with curl. Guest tokens are only shown when they're created, so to get fresh ones, rebuild the demo party:
+
+```bash
+python seed.py --reset
+```
+
+The sample songs are made-up rows, not iTunes results; adding a new song through the API still searches iTunes as normal.
+
 ## Additional Features TBA:
 
 Planned once the working prototype is done (after our deadline):
@@ -127,4 +144,4 @@ Planned once the working prototype is done (after our deadline):
 - Bryan Pham
 - Leila De Belen
 - Justin Cox
-- TBD
+- Roberto Chavez

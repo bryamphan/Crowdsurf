@@ -115,7 +115,8 @@ To use the database or Redis in an endpoint, take them as dependencies: `Depends
 | Platform, auth, and playback | Bryan | `models/`, `alembic/versions/`, `core/security.py`, `routers/playback.py`, `tests/conftest.py` |
 | Rooms, guests, and search | Leila | `routers/rooms.py` (Leila + Bryan), `routers/guests.py`, `routers/tracks.py`, `services/itunes.py`, `services/join_codes.py` |
 | Queue and voting | Justin | `routers/queue.py` |
-| Real-time and frontend | Bryan + _TBD_ | `services/pubsub.py`, the WebSocket in `routers/playback.py`, `frontend/src/` |
+| Real-time and frontend | Bryan + Roberto | `services/pubsub.py`, the WebSocket in `routers/playback.py`, `frontend/src/` |
+| Sample data, pagination, and API examples | Roberto | `seed.py`, `tests/test_seed.py`, pagination on list endpoints, curl examples in the README |
 
 Files that don't exist yet (like `services/ranking.py`) are yours to create.
 
