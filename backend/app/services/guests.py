@@ -59,6 +59,20 @@ async def get_guest_in_room(session: AsyncSession, room_id: int, guest_id: int) 
     return await session.scalar(select(Guest).where(Guest.id == guest_id, Guest.room_id == room_id))
 
 
+async def rename_guest(session: AsyncSession, room: Room, guest: Guest, nickname: str) -> Guest:
+    """Change a guest's nickname. Same errors as join_room, except a locked room is fine."""
+    ensure_open(room)
+    try:
+        async with session.begin_nested():  # savepoint: a failure undoes only this change
+            guest.nickname = nickname
+    except IntegrityError as e:
+        if _broken_rule(e) == NICKNAME_TAKEN:
+            raise NicknameTakenError from e
+        raise
+    await session.commit()
+    return guest
+
+
 async def kick_guest(session: AsyncSession, guest: Guest) -> Guest:
     """Mark the guest kicked. The row is kept so the songs they added stay in the queue.
 

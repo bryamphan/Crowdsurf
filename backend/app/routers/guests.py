@@ -6,9 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
 from app.core.redis import get_redis
-from app.core.security import get_owned_room, get_room
-from app.models import Room
-from app.schemas.guests import GuestJoin, GuestJoinOut, GuestOut
+from app.core.security import get_current_guest, get_owned_room, get_room
+from app.models import Guest, Room
+from app.schemas.guests import GuestJoin, GuestJoinOut, GuestOut, GuestUpdate
 from app.services import guests as guest_service
 from app.services import rooms as room_service
 from app.services.guests import NicknameTakenError
@@ -51,6 +51,30 @@ async def join_room(
 async def list_guests(room: Room = Depends(get_room), session: AsyncSession = Depends(get_session)):
     """List guests in a room, in the order they joined. Kicked guests are left out."""
     return await guest_service.list_guests(session, room.id)
+
+
+@router.patch("/{room_id}/guests/{guest_id}", response_model=GuestOut)
+async def rename_guest(
+    guest_id: int,
+    body: GuestUpdate,
+    guest: Guest = Depends(get_current_guest),
+    room: Room = Depends(get_room),
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
+):
+    """Change your own nickname. 403 if it's another guest, 409 if the nickname is taken."""
+    if guest.id != guest_id or guest.room_id != room.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You can only change your own nickname")
+    try:
+        guest = await guest_service.rename_guest(session, room, guest, body.nickname)
+    except RoomGoneError as e:
+        raise HTTPException(status.HTTP_410_GONE, str(e)) from None
+    except NicknameTakenError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "That nickname is taken in this room"
+        ) from None
+    await publish(redis, room.id, "guests_updated")
+    return guest
 
 
 @router.delete("/{room_id}/guests/{guest_id}", status_code=status.HTTP_204_NO_CONTENT)

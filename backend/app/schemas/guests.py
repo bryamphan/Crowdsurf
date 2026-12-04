@@ -15,6 +15,10 @@ class GuestJoin(BaseModel):
     nickname: Nickname
 
 
+class GuestUpdate(BaseModel):
+    nickname: Nickname
+
+
 class GuestOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)  # lets us return a Guest model directly
 

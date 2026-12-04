@@ -202,3 +202,40 @@ async def test_kick_guest_from_another_room_is_404(
         f"{ROOMS}/{room.id}/guests/{outsider.id}", headers=auth_headers(host)
     )
     assert resp.status_code == 404
+
+
+# --- Rename -----------------------------------------------------------------------
+
+
+async def rename(client, guest, nickname, headers=None):
+    url = f"{ROOMS}/{guest.room_id}/guests/{guest.id}"
+    return await client.patch(url, json={"nickname": nickname}, headers=headers)
+
+
+async def test_guest_renames_themselves(client, make_guest, auth_headers):
+    guest = await make_guest(nickname="old")
+    resp = await rename(client, guest, "new", auth_headers(guest))
+    assert resp.status_code == 200 and resp.json()["nickname"] == "new"
+    guests = (await client.get(f"{ROOMS}/{guest.room_id}/guests")).json()
+    assert [g["nickname"] for g in guests] == ["new"]
+
+
+async def test_rename_requires_your_own_token(client, make_room, make_guest, auth_headers):
+    room = await make_room()
+    guest = await make_guest(room=room)
+    other = await make_guest(room=room)
+    assert (await rename(client, guest, "new")).status_code == 401
+    assert (await rename(client, guest, "new", auth_headers(other))).status_code == 403
+
+
+async def test_rename_rejects_blank_or_taken_nickname(client, make_room, make_guest, auth_headers):
+    room = await make_room()
+    guest = await make_guest(room=room)
+    await make_guest(room=room, nickname="taken")
+    assert (await rename(client, guest, "  ", auth_headers(guest))).status_code == 422
+    assert (await rename(client, guest, "taken", auth_headers(guest))).status_code == 409
+
+
+async def test_rename_in_closed_room_is_410(client, make_room, make_guest, auth_headers):
+    guest = await make_guest(room=await make_room(closed_at=datetime.now(UTC)))
+    assert (await rename(client, guest, "new", auth_headers(guest))).status_code == 410
