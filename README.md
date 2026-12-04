@@ -100,29 +100,21 @@ Six tables: `hosts`, `rooms`, `guests`, `tracks`, `queue_items`, and `votes`.
 
 ## Running Crowdsurf
 
-You'll need Docker and Python 3.12 or newer.
+You'll need Docker and Python 3.12 or newer. Make sure Docker is running, then:
 
-1. Create your settings file:
+```bash
+python3 setup_env.py
+docker compose up --build
+```
 
-   ```bash
-   cp .env.example .env
-   ```
+In a second terminal, load the sample data and run the tests:
 
-2. Generate a secret:
+```bash
+docker compose exec api python seed.py
+docker compose exec api pytest
+```
 
-   ```bash
-   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
-   ```
-
-3. Open `.env` and paste the result right after `JWT_SECRET=`, with no spaces.
-
-4. Start everything:
-
-   ```bash
-   docker compose up --build
-   ```
-
-### Load sample data
+### Loading Sample Data
 
 `backend/seed.py` fills the database with a demo party so you can try every endpoint right away: a host, an open room with the join code `PARTY7`, four guests, a ranked queue with votes, a song playing, and two in the history.
 
