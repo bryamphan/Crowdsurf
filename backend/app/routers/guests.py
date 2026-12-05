@@ -5,6 +5,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.pagination import Page, page_params
 from app.core.redis import get_redis
 from app.core.security import get_current_guest, get_owned_room, get_room
 from app.models import Guest, Room
@@ -48,9 +49,16 @@ async def join_room(
 
 
 @router.get("/{room_id}/guests", response_model=list[GuestOut])
-async def list_guests(room: Room = Depends(get_room), session: AsyncSession = Depends(get_session)):
-    """List guests in a room, in the order they joined. Kicked guests are left out."""
-    return await guest_service.list_guests(session, room.id)
+async def list_guests(
+    room: Room = Depends(get_room),
+    page: Page = Depends(page_params),
+    session: AsyncSession = Depends(get_session),
+):
+    """Guests in a room, in the order they joined, paged with `?limit=&offset=`.
+
+    Kicked guests are left out.
+    """
+    return await guest_service.list_guests(session, room.id, page.limit, page.offset)
 
 
 @router.patch("/{room_id}/guests/{guest_id}", response_model=GuestOut)

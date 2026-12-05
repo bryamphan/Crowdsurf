@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.pagination import DEFAULT_LIMIT
 from app.core.security import new_guest_token
 from app.models import Guest, Room
 from app.services.rooms import RoomLockedError, ensure_open
@@ -44,12 +45,19 @@ async def join_room(session: AsyncSession, room: Room, nickname: str) -> tuple[G
     return guest, token
 
 
-async def list_guests(session: AsyncSession, room_id: int) -> list[Guest]:
-    """Guests still in the room, in the order they joined. Kicked guests are left out."""
+async def list_guests(
+    session: AsyncSession, room_id: int, limit: int = DEFAULT_LIMIT, offset: int = 0
+) -> list[Guest]:
+    """One page of the guests still in the room, in the order they joined.
+
+    Kicked guests are left out.
+    """
     result = await session.scalars(
         select(Guest)
         .where(Guest.room_id == room_id, Guest.is_kicked.is_(False))
         .order_by(Guest.joined_at, Guest.id)
+        .offset(offset)
+        .limit(limit)
     )
     return list(result)
 

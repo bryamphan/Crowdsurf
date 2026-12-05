@@ -8,7 +8,6 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
-    Query,
     WebSocket,
     WebSocketDisconnect,
     status,
@@ -17,6 +16,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.pagination import Page, page_params
 from app.core.redis import get_redis
 from app.core.security import get_owned_room, get_room
 from app.models import Room
@@ -65,11 +65,11 @@ async def now_playing(room: Room = Depends(get_room), session: AsyncSession = De
 @router.get("/history", response_model=list[QueueItemOut])
 async def history(
     room: Room = Depends(get_room),
-    limit: int = Query(50, ge=1, le=100),
+    page: Page = Depends(page_params),
     session: AsyncSession = Depends(get_session),
 ):
-    """Songs that have already played, most recent first."""
-    return await get_history(session, room.id, limit)
+    """Songs that have already played, most recent first, paged with `?limit=&offset=`."""
+    return await get_history(session, room.id, page.limit, page.offset)
 
 
 @router.websocket("/stream")

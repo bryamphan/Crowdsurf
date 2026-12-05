@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.pagination import DEFAULT_LIMIT
 from app.models import QueueItem, Room
 from app.services.rooms import ensure_open
 
@@ -30,12 +31,15 @@ async def get_now_playing(session: AsyncSession, room_id: int) -> QueueItem | No
     )
 
 
-async def get_history(session: AsyncSession, room_id: int, limit: int) -> list[QueueItem]:
-    """Songs that have played, most recent first."""
+async def get_history(
+    session: AsyncSession, room_id: int, limit: int = DEFAULT_LIMIT, offset: int = 0
+) -> list[QueueItem]:
+    """One page of the songs that have played, most recent first."""
     result = await session.scalars(
         select(QueueItem)
         .where(QueueItem.room_id == room_id, QueueItem.status == "played")
         .order_by(QueueItem.played_at.desc(), QueueItem.id.desc())
+        .offset(offset)
         .limit(limit)
         .options(*WITH_DETAILS)
     )
