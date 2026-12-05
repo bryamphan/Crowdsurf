@@ -191,9 +191,9 @@ def _print_summary(result: SeedResult) -> None:
     print(
         f"  Queue        {result.queued} queued, {result.playing} playing, {result.played} played"
     )
-    print("  Guests")
+    print("  Guests       nickname  id   token")
     for guest, token in result.guests:
-        print(f"    {guest.nickname:<8} {token}")
+        print(f"               {guest.nickname:<9} {guest.id:<4} {token}")
     print("\nTry it:")
     print(f"  curl {base}/rooms/{result.room.join_code}")
     print(f"  curl {base}/rooms/{result.room.id}/queue")
