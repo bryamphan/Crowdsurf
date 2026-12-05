@@ -5,6 +5,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.pagination import Page, page_params
 from app.core.redis import get_redis
 from app.core.security import get_current_guest, get_current_host_or_guest
 from app.models import Guest, Host
@@ -19,10 +20,14 @@ router = APIRouter(prefix="/rooms/{room_id}/queue", tags=["queue"])
 
 
 @router.get("", response_model=list[QueueItemOut])
-async def get_queue(room_id: int, session: AsyncSession = Depends(get_session)):
-    """Ranked queue, highest score first. 404 if the room doesn't exist."""
+async def get_queue(
+    room_id: int,
+    page: Page = Depends(page_params),
+    session: AsyncSession = Depends(get_session),
+):
+    """Ranked queue, highest score first, paged with `?limit=&offset=`. 404 if no room."""
     try:
-        return await queue_service.get_queue(session, room_id)
+        return await queue_service.get_queue(session, room_id, page.limit, page.offset)
     except RoomNotFoundError as e:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from None
 

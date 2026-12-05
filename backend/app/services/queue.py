@@ -4,6 +4,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.pagination import DEFAULT_LIMIT
 from app.models import Guest, Host, QueueItem, Room, Track, Vote
 from app.schemas.queue import TrackIn
 from app.services import itunes
@@ -23,13 +24,18 @@ class SongConflictError(Exception):
     """The song is already queued or playing, or it has already left the queue."""
 
 
-async def get_queue(session: AsyncSession, room_id: int) -> list[QueueItem]:
+async def get_queue(
+    session: AsyncSession, room_id: int, limit: int = DEFAULT_LIMIT, offset: int = 0
+) -> list[QueueItem]:
+    """One page of the ranked queue, highest score first. RoomNotFoundError if no room."""
     if await session.get(Room, room_id) is None:
         raise RoomNotFoundError("Room not found")
     result = await session.scalars(
         select(QueueItem)
         .where(QueueItem.room_id == room_id, QueueItem.status == "queued")
         .order_by(*UP_NEXT_ORDER)
+        .offset(offset)
+        .limit(limit)
         .options(*WITH_DETAILS)
     )
     return list(result)
